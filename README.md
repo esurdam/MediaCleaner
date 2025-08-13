@@ -1,46 +1,177 @@
-# Getting Started with Create React App
+# Media Cleaner - Native Mac App
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A beautiful, modern native Mac application for quickly reviewing and organizing your media files (photos and videos) with an intuitive interface.
 
-## Available Scripts
+## ✨ Features
 
-In the project directory, you can run:
+### 🎨 **Beautiful Native Design**
+- **Glassmorphism UI** with blur effects and translucent materials
+- **Dark theme** optimized for macOS
+- **Smooth animations** and transitions
+- **Responsive layout** that adapts to window size
 
-### `npm start`
+### 🚀 **Powerful Functionality**
+- **Drag & drop support** - Drop folders directly onto the app
+- **Video & image support** - Handles all common formats
+- **File statistics** - Shows file sizes and totals
+- **Native video player** - Built-in AVKit integration
+- **Trash integration** - Files are moved to Trash (recoverable)
+- **Menu bar integration** - Quick access from menu bar
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+### ⌨️ **Keyboard Shortcuts**
+- `←/→` Navigate between files
+- `↑` Keep current file and move to next
+- `↓` Delete current file
+- `D` Delete current file (alternative)
+- `Space` Play/pause videos
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+### 🔒 **Privacy & Security**
+- **Sandboxed application** for security
+- **User-selected file access** only
+- **No network requests** - fully offline
+- **No data collection**
 
-### `npm test`
+## 🛠️ **Setup Instructions**
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+### **Prerequisites**
+- macOS 14.0 or later
+- Xcode 15.0 or later
+- Swift 5.9 or later
 
-### `npm run build`
+### **Building the App**
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+1. **Open the project in Xcode:**
+   ```bash
+   open MediaCleaner.xcodeproj
+   ```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+2. **Select your development team:**
+   - In Xcode, select the project in the navigator
+   - Go to "Signing & Capabilities"
+   - Select your Apple Developer account under "Team"
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+3. **Build and run:**
+   - Press `Cmd+R` or click the play button
+   - The app will build and launch
 
-### `npm run eject`
+### **App Store Distribution**
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+To distribute via the Mac App Store:
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+1. **Update bundle identifier:**
+   - Change `com.mediacleaner.app` to your unique identifier
+   - Update in project settings
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+2. **Add app icons:**
+   - Create app icons in various sizes (16x16 to 512x512)
+   - Add them to `Assets.xcassets/AppIcon.appiconset/`
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
+3. **Archive and upload:**
+   - Product → Archive
+   - Upload to App Store Connect
 
-## Learn More
+## 🎯 **Key Improvements Over Web Version**
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+### **Native Performance**
+- **Faster file loading** with native FileManager
+- **Smooth 60fps animations** with Core Animation
+- **Efficient memory usage** with automatic resource management
+- **Native video decoding** with AVFoundation
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+### **macOS Integration**
+- **Finder integration** - Files moved to Trash
+- **Drag & drop** from Finder
+- **Native file dialogs** with proper permissions
+- **Menu bar presence** for quick access
+- **Window management** with proper sizing
+
+### **Enhanced User Experience**
+- **Glassmorphism design** with native materials
+- **Adaptive layouts** for different window sizes
+- **Proper keyboard navigation** with focus management
+- **Native alerts** and confirmations
+- **Accessibility support** built-in
+
+## 📂 **Project Structure**
+
+```
+MediaCleaner/
+├── MediaCleanerApp.swift      # Main app entry point
+├── ContentView.swift          # Main UI view
+├── MediaFile.swift           # Media file model
+├── MediaCleaner.entitlements # App permissions
+└── Assets.xcassets/          # App icons and assets
+```
+
+## 🎨 **Design System**
+
+### **Colors**
+- **Primary**: System accent color (blue)
+- **Background**: Dark gradient with subtle color overlays
+- **Glass**: Ultra-thin material with white borders
+- **Text**: White with secondary gray variants
+
+### **Typography**
+- **Headlines**: System fonts with medium/bold weights
+- **Body**: Regular system fonts
+- **Captions**: Smaller system fonts for secondary info
+
+### **Animations**
+- **Spring animations** for button interactions
+- **Smooth transitions** for navigation
+- **Scale effects** for user feedback
+- **Material blur** effects throughout
+
+## 🔧 **Customization**
+
+### **Adding New Media Types**
+Edit `MediaFile.swift` to add support for additional formats:
+
+```swift
+private static let videoExtensions = [
+    "mp4", "mov", "avi", "mkv", "wmv", "flv", "webm", "m4v", "3gp", "mpg", "mpeg"
+    // Add your formats here
+]
+```
+
+### **Changing Keyboard Shortcuts**
+Modify the `handleKeyPress` function in `ContentView.swift`:
+
+```swift
+private func handleKeyPress(_ keyPress: KeyPress) -> KeyPress.Result {
+    // Add your custom shortcuts here
+}
+```
+
+### **Customizing UI Colors**
+Update the gradient colors in `backgroundView`:
+
+```swift
+LinearGradient(
+    colors: [
+        Color.black,
+        Color(red: 0.05, green: 0.05, blue: 0.1), // Customize this
+        Color.black
+    ],
+    startPoint: .topLeading,
+    endPoint: .bottomTrailing
+)
+```
+
+## 🚀 **Future Enhancements**
+
+- **Bulk operations** - Select multiple files
+- **Undo functionality** - Restore deleted files
+- **Sorting options** - By date, size, name
+- **Filter capabilities** - Show only videos/images
+- **Slideshow mode** - Auto-advance through media
+- **Export options** - Copy selected files to new location
+- **Statistics view** - Detailed analytics about your media
+
+## 📝 **License**
+
+This project is open source. Feel free to use, modify, and distribute as needed.
+
+---
+
+Enjoy your beautiful, native Mac media cleaning experience! 🎉
