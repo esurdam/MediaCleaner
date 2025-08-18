@@ -3,35 +3,7 @@ import AVKit
 import AVFoundation
 import UniformTypeIdentifiers
 
-// Custom video player wrapper to avoid VideoPlayer crashes
-struct CustomVideoPlayer: NSViewRepresentable {
-    let player: AVPlayer
-    
-    func makeNSView(context: Context) -> AVPlayerView {
-        let playerView = AVPlayerView()
-        playerView.player = player
-        playerView.controlsStyle = .default  // Show full controls including timeline
-        playerView.videoGravity = .resizeAspect
-        playerView.showsFrameSteppingButtons = false  // Hide frame stepping for cleaner look
-        playerView.showsSharingServiceButton = false  // Hide sharing button
-        playerView.showsFullScreenToggleButton = false  // Hide fullscreen toggle
-        
-        // Ensure player view expands to fill container
-        playerView.translatesAutoresizingMaskIntoConstraints = false
-        
-        return playerView
-    }
-    
-    func updateNSView(_ nsView: AVPlayerView, context: Context) {
-        nsView.player = player
-        nsView.videoGravity = .resizeAspect
-        nsView.controlsStyle = .default
-        nsView.showsFrameSteppingButtons = false
-        nsView.showsSharingServiceButton = false
-        nsView.showsFullScreenToggleButton = false
-    }
-}
-
+// MARK: - Models and Enums
 struct FolderItem: Identifiable, Hashable {
     let id = UUID()
     let url: URL
@@ -77,85 +49,248 @@ struct FolderItem: Identifiable, Hashable {
     }
 }
 
+enum SortOption: String, CaseIterable {
+    case name = "Name"
+    case size = "Size" 
+    case createdDate = "Created"
+    
+    var systemImage: String {
+        switch self {
+        case .name: return "textformat.abc"
+        case .size: return "externaldrive.fill"
+        case .createdDate: return "calendar"
+        }
+    }
+}
+
+enum SortOrder: String, CaseIterable {
+    case ascending = "Ascending"
+    case descending = "Descending"
+    
+    var displayName: String {
+        switch self {
+        case .ascending: return "Asc"
+        case .descending: return "Desc"
+        }
+    }
+    
+    var systemImage: String {
+        switch self {
+        case .ascending: return "chevron.up"
+        case .descending: return "chevron.down"
+        }
+    }
+}
+
+enum VideoSize: CaseIterable {
+    case compact, large
+    
+    var maxHeight: CGFloat {
+        switch self {
+        case .compact: return 400
+        case .large: return 700
+        }
+    }
+    
+    var maxWidth: CGFloat {
+        switch self {
+        case .compact: return 711  // 16:9 ratio for 400 height
+        case .large: return 1244   // 16:9 ratio for 700 height
+        }
+    }
+    
+    var displayName: String {
+        switch self {
+        case .compact: return "Compact"
+        case .large: return "Large"
+        }
+    }
+    
+    var systemImage: String {
+        switch self {
+        case .compact: return "rectangle.compress.vertical"
+        case .large: return "rectangle.expand.vertical"
+        }
+    }
+    
+    func next() -> VideoSize {
+        switch self {
+        case .compact: return .large
+        case .large: return .compact
+        }
+    }
+}
+
+// MARK: - Button Style
+struct MacOSButtonStyle: ButtonStyle {
+    enum Style {
+        case primary, secondary, constructive, destructive
+        
+        var backgroundColor: Color {
+            switch self {
+            case .primary: return Color(NSColor.controlAccentColor)
+            case .secondary: return Color(NSColor.controlBackgroundColor)
+            case .constructive: return Color(NSColor.systemGreen)
+            case .destructive: return Color(NSColor.systemRed)
+            }
+        }
+        
+        var foregroundColor: Color {
+            switch self {
+            case .primary: return Color(NSColor.alternateSelectedControlTextColor)
+            case .secondary: return Color(NSColor.controlTextColor)
+            case .constructive, .destructive: return .white
+            }
+        }
+        
+        var pressedBackgroundColor: Color {
+            switch self {
+            case .primary: return Color(NSColor.controlAccentColor).opacity(0.8)
+            case .secondary: return Color(NSColor.controlBackgroundColor).opacity(0.6)
+            case .constructive: return Color(NSColor.systemGreen).opacity(0.8)
+            case .destructive: return Color(NSColor.systemRed).opacity(0.8)
+            }
+        }
+    }
+    
+    let style: Style
+    
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(configuration.isPressed ? style.pressedBackgroundColor : style.backgroundColor)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(Color(NSColor.separatorColor), lineWidth: 0.5)
+                    )
+            )
+            .foregroundColor(style.foregroundColor)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .animation(.easeInOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
+
+struct SidebarResizeHandle: View {
+    @Binding var sidebarWidth: CGFloat
+    let videoSize: VideoSize
+    
+    var body: some View {
+        Rectangle()
+            .fill(Color.clear)
+            .frame(width: 4)
+            .contentShape(Rectangle())
+            .background(
+                Rectangle()
+                    .fill(.white.opacity(0.05))
+                    .frame(width: 1)
+                    .opacity(0.5)
+            )
+            .onHover { hovering in
+                if hovering {
+                    NSCursor.resizeLeftRight.push()
+                } else {
+                    NSCursor.pop()
+                }
+            }
+            .gesture(
+                DragGesture()
+                    .onChanged { value in
+                        // Determine appropriate constraints based on video size
+                        let minWidth: CGFloat = 200
+                        let maxWidth: CGFloat = videoSize == .compact ? 400 : 600
+                        let newWidth = max(minWidth, min(maxWidth, sidebarWidth + value.translation.width))
+                        sidebarWidth = newWidth
+                    }
+            )
+    }
+}
+
+// Custom video player wrapper to avoid VideoPlayer crashes
+struct CustomVideoPlayer: NSViewRepresentable {
+    let player: AVPlayer
+    
+    func makeNSView(context: Context) -> AVPlayerView {
+        let playerView = AVPlayerView()
+        playerView.player = player
+        playerView.controlsStyle = .default  // Show full controls including timeline
+        playerView.videoGravity = .resizeAspect
+        playerView.showsFrameSteppingButtons = false  // Hide frame stepping for cleaner look
+        playerView.showsSharingServiceButton = false  // Hide sharing button
+        playerView.showsFullScreenToggleButton = false  // Hide fullscreen toggle
+        
+        // Ensure player view expands to fill container
+        playerView.translatesAutoresizingMaskIntoConstraints = false
+        
+        return playerView
+    }
+    
+    func updateNSView(_ nsView: AVPlayerView, context: Context) {
+        nsView.player = player
+        nsView.videoGravity = .resizeAspect
+        nsView.controlsStyle = .default
+        nsView.showsFrameSteppingButtons = false
+        nsView.showsSharingServiceButton = false
+        nsView.showsFullScreenToggleButton = false
+    }
+}
+
 struct ContentView: View {
+    // MARK: - Media State
     @State private var mediaFiles: [MediaFile] = []
     @State private var currentIndex: Int = 0
-    @State private var showDeleteConfirmation = false
-    @State private var dontAskAgain = false
-    @State private var isLoading = false
-    @State private var dragOver = false
     @State private var currentPlayer: AVPlayer?
-    @State private var videoSize: VideoSize = .medium
-    @State private var showErrorAlert = false
-    @State private var errorMessage = ""
-    @State private var showPermanentDeleteAlert = false
-    @State private var mediaToDeletePermanently: MediaFile?
+    @State private var playerUpdateTask: Task<Void, Never>?
+    
+    // MARK: - UI State
+    @State private var videoSize: VideoSize = .compact
     @State private var showSidebar = true
+    @State private var sidebarWidth: CGFloat = 280
+    @State private var dragOver = false
+    
+    // MARK: - Navigation State
     @State private var selectedFolderURL: URL?
     @State private var rootFolderURL: URL? // Keep track of original root selection
     @State private var currentFolderURL: URL?
     @State private var folderStructure: [FolderItem] = []
     @State private var expandedFolders: Set<URL> = []
+    
+    // MARK: - Loading State
+    @State private var isLoading = false
     @State private var loadingProgress: Double = 0.0
     @State private var loadingStatus: String = ""
+    @State private var fileLoadingTask: Task<Void, Never>?
+    @State private var loadedFileCount = 0
+    @State private var hasMoreFiles = false
+    @State private var isAutoLoading = false
+    
+    // MARK: - Filter/Sort State
+    @State private var showFavoritesOnly = false
+    @State private var sortBy: SortOption = .name
+    @State private var sortOrder: SortOrder = .ascending
+    @State private var selectedColorLabel: Int = 2 // Default to green
+    
+    // MARK: - Alert State
+    @State private var showDeleteConfirmation = false
+    @State private var dontAskAgain = false
+    @State private var showErrorAlert = false
+    @State private var errorMessage = ""
+    @State private var showPermanentDeleteAlert = false
+    @State private var mediaToDeletePermanently: MediaFile?
     @State private var showNoMediaAlert = false
     @State private var noMediaMessage = ""
-    @State private var playerUpdateTask: Task<Void, Never>?
-    @State private var showFavoritesOnly = false
+    @State private var showSettings = false
     
-    enum VideoSize: CaseIterable {
-        case small, medium, large, fullscreen
-        
-        var maxHeight: CGFloat {
-            switch self {
-            case .small: return 300
-            case .medium: return 500
-            case .large: return 700
-            case .fullscreen: return .infinity
-            }
-        }
-        
-        var maxWidth: CGFloat {
-            switch self {
-            case .small: return 533  // 16:9 ratio for 300 height
-            case .medium: return 889 // 16:9 ratio for 500 height
-            case .large: return 1244 // 16:9 ratio for 700 height
-            case .fullscreen: return .infinity
-            }
-        }
-        
-        var displayName: String {
-            switch self {
-            case .small: return "Small"
-            case .medium: return "Medium"
-            case .large: return "Large"
-            case .fullscreen: return "Fullscreen"
-            }
-        }
-        
-        var systemImage: String {
-            switch self {
-            case .small: return "rectangle.compress.vertical"
-            case .medium: return "rectangle"
-            case .large: return "rectangle.expand.vertical"
-            case .fullscreen: return "arrow.up.left.and.arrow.down.right"
-            }
-        }
-        
-        func next() -> VideoSize {
-            let allCases = VideoSize.allCases
-            guard let currentIndex = allCases.firstIndex(of: self) else { return .medium }
-            let nextIndex = (currentIndex + 1) % allCases.count
-            return allCases[nextIndex]
-        }
-    }
+    // Performance settings
+    private let batchSize = 100
+    private let maxInitialFiles = 1000
+    private let maxFilesPerFolder = 500
     
     private var filteredMediaFiles: [MediaFile] {
-        if showFavoritesOnly {
-            return mediaFiles.filter { isFileLiked($0.url) }
-        } else {
-            return mediaFiles
-        }
+        let files = showFavoritesOnly ? mediaFiles.filter { isFileLiked($0.url) } : mediaFiles
+        return sortMediaFiles(files)
     }
     
     private var currentMedia: MediaFile? {
@@ -166,6 +301,29 @@ struct ContentView: View {
     private var totalSize: String {
         let total = mediaFiles.reduce(0) { $0 + $1.size }
         return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+    
+    // Responsive sidebar width that matches video player size
+    private var responsiveSidebarWidth: CGFloat {
+        // Always respect the user's manual resize choice
+        // The resize handle itself applies the constraints
+        return sidebarWidth
+    }
+    
+    // Responsive content width that matches video player layout
+    private var responsiveContentWidth: CGFloat {
+        guard !mediaFiles.isEmpty, currentMedia != nil else {
+            return .infinity
+        }
+        
+        switch videoSize {
+        case .compact:
+            // In compact mode, constrain content width to match video player
+            return videoSize.maxWidth + 60 // Add padding space
+        case .large:
+            // Use full available width for large video mode
+            return .infinity
+        }
     }
     
     var body: some View {
@@ -179,13 +337,17 @@ struct ContentView: View {
                 HStack(spacing: 0) {
                     if showSidebar {
                         sidebarView
-                            .frame(width: 280)
+                            .frame(width: responsiveSidebarWidth)
                             .transition(.move(edge: .leading))
+                            .animation(.smooth(duration: 0.3), value: responsiveSidebarWidth)
+                        
+                        SidebarResizeHandle(sidebarWidth: $sidebarWidth, videoSize: videoSize)
                     }
                     
                     mainContentView
                         .frame(maxWidth: .infinity)
                 }
+                .clipped() // Ensure clean edges
                 .animation(.smooth(duration: 0.3), value: showSidebar)
             }
             
@@ -222,6 +384,9 @@ struct ContentView: View {
         } message: {
             Text(noMediaMessage)
         }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(selectedColorLabel: $selectedColorLabel)
+        }
         .focusable()
         .onKeyPress { keyPress in
             handleKeyPress(keyPress)
@@ -239,16 +404,185 @@ struct ContentView: View {
             currentIndex = 0
             updatePlayer()
         }
+        .onChange(of: sortBy) { oldValue, newValue in
+            // Reset to first item when changing sort
+            currentIndex = 0
+            updatePlayer()
+        }
+        .onChange(of: sortOrder) { oldValue, newValue in
+            // Reset to first item when changing sort order
+            currentIndex = 0
+            updatePlayer()
+        }
         .onAppear {
             updatePlayer()
         }
         .onDisappear {
             // Clean up player when view disappears
             playerUpdateTask?.cancel()
+            fileLoadingTask?.cancel()
             currentPlayer?.pause()
             currentPlayer = nil
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    
+    // MARK: - Header View
+    private var headerView: some View {
+        HStack {
+            // App title and info
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles.rectangle.stack")
+                    .font(.title2)
+                    .foregroundColor(.accentColor)
+                
+                VStack(alignment: .leading, spacing: 2) {
+                    if let currentMedia = currentMedia {
+                        HStack(spacing: 8) {
+                            Text(currentMedia.name)
+                                .font(.headline)
+                                .fontWeight(.semibold)
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                            
+                            if isFileLiked(currentMedia.url) {
+                                Image(systemName: "heart.fill")
+                                    .foregroundColor(.red)
+                                    .font(.caption)
+                            }
+                        }
+                        
+                        HStack(spacing: 12) {
+                            Group {
+                                if showFavoritesOnly {
+                                    Text("\(currentIndex + 1) of \(filteredMediaFiles.count) favorites")
+                                } else {
+                                    Text("\(currentIndex + 1) of \(filteredMediaFiles.count) files")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.7))
+                            
+                            Text(currentMedia.formattedSize)
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.7))
+                            
+                            Text(currentMedia.type.displayName)
+                                .font(.caption)
+                                .foregroundColor(.accentColor)
+                            
+                            Text("Total: \(totalSize)")
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.7))
+                        }
+                    } else {
+                        Text("Media Cleaner")
+                            .font(.title2)
+                            .fontWeight(.bold)
+                            .foregroundColor(.white)
+                        
+                        if !mediaFiles.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Group {
+                                    if showFavoritesOnly {
+                                        Text("\(filteredMediaFiles.count) of \(mediaFiles.count) files (favorites only)")
+                                    } else {
+                                        Text("\(mediaFiles.count) files loaded")
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundColor(.white.opacity(0.7))
+                                
+                                Text("Total size: \(totalSize)")
+                                    .font(.caption)
+                                    .foregroundColor(.white.opacity(0.7))
+                            }
+                        }
+                    }
+                }
+            }
+            
+            Spacer()
+            
+            // Header controls
+            HStack(spacing: 12) {
+                // Select folder button
+                Button(action: selectFolder) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder")
+                        Text("Change Folder")
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.white)
+                
+                // Settings button
+                Button(action: { showSettings.toggle() }) {
+                    Image(systemName: "gear")
+                        .font(.title3)
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.white)
+                
+                // Sidebar toggle
+                Button(action: { showSidebar.toggle() }) {
+                    Image(systemName: showSidebar ? "sidebar.left" : "sidebar.right")
+                        .font(.title3)
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.white)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .background(
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [.clear, .black.opacity(0.1)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                )
+                .ignoresSafeArea(.all)
+        )
+    }
+    
+    // MARK: - Main Content View
+    private var mainContentView: some View {
+        VStack(spacing: 0) {
+            // Header at top - always full width
+            headerView
+                .frame(maxWidth: .infinity)
+            
+            // Main content area - no scrolling
+            VStack(spacing: 20) {
+                // Media display area
+                mediaDisplayView
+                
+                // Control buttons
+                controlsView
+                
+                Spacer() // Push content to top
+            }
+            .padding(.horizontal, 30)
+            .padding(.top, 12) // Reduced top padding to connect with header
+            .padding(.bottom, 30)
+            .frame(maxWidth: responsiveContentWidth, maxHeight: .infinity)
+        }
     }
     
     // MARK: - Background View
@@ -346,163 +680,32 @@ struct ContentView: View {
         .animation(.spring(response: 0.3), value: dragOver)
     }
     
-    // MARK: - Header View
-    private var headerView: some View {
-        HStack {
-            // App title and info
-            HStack(spacing: 12) {
-                Image(systemName: "sparkles.rectangle.stack")
-                    .font(.title2)
-                    .foregroundColor(.accentColor)
+    // MARK: - Loading View
+    private var loadingView: some View {
+        ZStack {
+            Color.black.opacity(0.5)
+                .ignoresSafeArea()
+            
+            VStack(spacing: 20) {
+                ProgressView(value: loadingProgress, total: 1.0)
+                    .progressViewStyle(.linear)
+                    .frame(width: 200)
+                    .scaleEffect(1.2)
                 
-                VStack(alignment: .leading, spacing: 2) {
-                    if let currentMedia = currentMedia {
-                        HStack(spacing: 8) {
-                            Text(currentMedia.name)
-                                .font(.headline)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.white)
-                                .lineLimit(1)
-                            
-                            if isFileLiked(currentMedia.url) {
-                                Image(systemName: "heart.fill")
-                                    .foregroundColor(.red)
-                                    .font(.caption)
-                            }
-                        }
-                        
-                        HStack(spacing: 12) {
-                            Group {
-                                if showFavoritesOnly {
-                                    Text("\(currentIndex + 1) of \(filteredMediaFiles.count) favorites")
-                                } else {
-                                    Text("\(currentIndex + 1) of \(filteredMediaFiles.count) files")
-                                }
-                            }
+                VStack(spacing: 8) {
+                    Text(loadingStatus.isEmpty ? "Loading media files..." : loadingStatus)
+                        .font(.title2)
+                        .foregroundColor(.white)
+                    
+                    if loadingProgress > 0 {
+                        Text("\(Int(loadingProgress * 100))% complete")
                             .font(.caption)
                             .foregroundColor(.white.opacity(0.7))
-                            
-                            Text(currentMedia.formattedSize)
-                                .font(.caption)
-                                .foregroundColor(.white.opacity(0.7))
-                            
-                            Text(currentMedia.type.displayName)
-                                .font(.caption)
-                                .foregroundColor(.accentColor)
-                            
-                            Text("Total: \(totalSize)")
-                                .font(.caption)
-                                .foregroundColor(.white.opacity(0.7))
-                        }
-                    } else {
-                        Text("Media Cleaner")
-                            .font(.title2)
-                            .fontWeight(.bold)
-                            .foregroundColor(.white)
-                        
-                        if !mediaFiles.isEmpty {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Group {
-                                    if showFavoritesOnly {
-                                        Text("\(filteredMediaFiles.count) of \(mediaFiles.count) files (favorites only)")
-                                    } else {
-                                        Text("\(mediaFiles.count) files loaded")
-                                    }
-                                }
-                                .font(.caption)
-                                .foregroundColor(.white.opacity(0.7))
-                                
-                                Text("Total size: \(totalSize)")
-                                    .font(.caption)
-                                    .foregroundColor(.white.opacity(0.7))
-                            }
-                        }
                     }
                 }
             }
-            
-            Spacer()
-            
-            // Header controls
-            HStack(spacing: 12) {
-                // Select folder button
-                Button(action: selectFolder) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "folder")
-                        Text("Change Folder")
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain)
-                .foregroundColor(.white)
-                
-                // Favorites filter
-                Button(action: { showFavoritesOnly.toggle() }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: showFavoritesOnly ? "heart.fill" : "heart")
-                        Text(showFavoritesOnly ? "Show All" : "Favorites")
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain)
-                .foregroundColor(showFavoritesOnly ? .red : .white)
-                
-                // Sidebar toggle
-                Button(action: { showSidebar.toggle() }) {
-                    Image(systemName: showSidebar ? "sidebar.left" : "sidebar.right")
-                        .font(.title3)
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .foregroundColor(.white)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 20) // Extra top padding to account for window chrome
-        .padding(.bottom, 12)
-        .background(
-            Rectangle()
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    Rectangle()
-                        .fill(
-                            LinearGradient(
-                                colors: [.clear, .black.opacity(0.1)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                )
-                .ignoresSafeArea(.all)
-        )
-    }
-    
-    // MARK: - Main Content View
-    private var mainContentView: some View {
-        VStack(spacing: 0) {
-            // Header at top - full width
-            headerView
-                .frame(maxWidth: .infinity)
-            
-            // Main content area - no scrolling
-            VStack(spacing: 20) {
-                // Media display area
-                mediaDisplayView
-                
-                // Control buttons
-                controlsView
-                
-                Spacer() // Push content to top
-            }
-            .padding(30)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(40)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
         }
     }
     
@@ -535,7 +738,85 @@ struct ContentView: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.top, 20)
+                .padding(.bottom, 12)
+                
+                // Sort controls and favorites filter
+                VStack(spacing: 6) {
+                    // Sort controls row
+                    HStack(spacing: 6) {
+                        Text("Sort:")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        
+                        // Sort by picker
+                        Menu {
+                            Picker("Sort By", selection: $sortBy) {
+                                ForEach(SortOption.allCases, id: \.self) { option in
+                                    Label(option.rawValue, systemImage: option.systemImage)
+                                        .tag(option)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: sortBy.systemImage)
+                                    .font(.caption2)
+                                Text(sortBy.rawValue)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.down")
+                                    .font(.caption2)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 4))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white)
+                        
+                        // Sort order toggle
+                        Button(action: {
+                            sortOrder = sortOrder == .ascending ? .descending : .ascending
+                        }) {
+                            Text(sortOrder.displayName)
+                                .font(.caption2)
+                                .fontWeight(.medium)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 4))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white)
+                        
+                        Spacer()
+                    }
+                    
+                    // Favorites filter row
+                    HStack(spacing: 6) {
+                        Text("Filter:")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        
+                        Button(action: { showFavoritesOnly.toggle() }) {
+                            HStack(spacing: 3) {
+                                Image(systemName: showFavoritesOnly ? "heart.fill" : "heart")
+                                    .font(.caption2)
+                                Text(showFavoritesOnly ? "Favorites" : "All Files")
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 4))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(showFavoritesOnly ? .red : .white)
+                        
+                        Spacer()
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
                 
                 // Current folder breadcrumb
                 if let currentFolder = currentFolderURL {
@@ -548,87 +829,144 @@ struct ContentView: View {
                         Spacer()
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 4)
                 }
             }
-            .background(.ultraThinMaterial)
+            .background(
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Rectangle()
+                            .fill(
+                                LinearGradient(
+                                    colors: [.clear, .black.opacity(0.1)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                    )
+            )
             
-            Divider()
-                .background(.white.opacity(0.2))
-            
-            // Folder tree
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if let selectedFolder = selectedFolderURL {
-                        // Root folder
-                        let rootFolder = FolderItem(
-                            url: selectedFolder,
-                            name: selectedFolder.lastPathComponent,
-                            isFolder: true,
-                            mediaFiles: [],
-                            subfolders: folderStructure,
-                            mediaCount: 0,
-                            totalMediaCount: calculateTotalMediaCount(folderStructure) + mediaFiles.count,
-                            isExpanded: true
-                        )
-                        
-                        FolderRowView(
-                            item: rootFolder,
-                            level: 0,
-                            isSelected: currentFolderURL == selectedFolder,
-                            isCurrentlyViewing: currentFolderURL == selectedFolder,
-                            onSelect: loadFolderMedia,
-                            onToggleExpand: { _ in },
-                            onFileSelect: selectMediaFile
-                        )
-                        
-                        // Root level media files
-                        if !mediaFiles.isEmpty {
-                            ForEach(showFavoritesOnly ? mediaFiles.filter { isFileLiked($0.url) } : mediaFiles, id: \.id) { mediaFile in
-                                MediaFileRowView(
-                                    mediaFile: mediaFile,
-                                    level: 1,
-                                    isSelected: mediaFile.id == currentMedia?.id,
-                                    onSelect: selectMediaFile
+            // File/Folder content area
+            ScrollViewReader { scrollProxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: []) {
+                        if let selectedFolder = selectedFolderURL {
+                            // Root folder - always visible
+                            Group {
+                                let rootFolder = FolderItem(
+                                    url: selectedFolder,
+                                    name: selectedFolder.lastPathComponent,
+                                    isFolder: true,
+                                    mediaFiles: [],
+                                    subfolders: folderStructure,
+                                    mediaCount: 0,
+                                    totalMediaCount: calculateTotalMediaCount(folderStructure) + mediaFiles.count,
+                                    isExpanded: true
+                                )
+                                
+                                FolderRowView(
+                                    item: rootFolder,
+                                    level: 0,
+                                    isSelected: currentFolderURL == selectedFolder,
+                                    isCurrentlyViewing: currentFolderURL == selectedFolder,
+                                    onSelect: loadFolderMedia,
+                                    onToggleExpand: { _ in },
+                                    onFileSelect: selectMediaFile
                                 )
                             }
-                        }
-                        
-                        // Recursive folder structure
-                        ForEach(folderStructure, id: \.id) { folder in
-                            FolderTreeView(
-                                folder: folder,
-                                level: 1,
-                                currentFolderURL: currentFolderURL,
-                                expandedFolders: expandedFolders,
-                                showFavoritesOnly: showFavoritesOnly,
-                                onFolderSelect: loadFolderMedia,
-                                onToggleExpand: toggleFolderExpansion,
-                                onFileSelect: selectMediaFile
-                            )
+                            
+                            // PRIORITIZE FILES FIRST - Root level media files
+                            if !mediaFiles.isEmpty {
+                                let sortedFiles = sortMediaFiles(showFavoritesOnly ? mediaFiles.filter { isFileLiked($0.url) } : mediaFiles)
+                                LazyVStack(alignment: .leading, spacing: 0) {
+                                    ForEach(sortedFiles, id: \.id) { mediaFile in
+                                        MediaFileRowView(
+                                            mediaFile: mediaFile,
+                                            level: 1,
+                                            isSelected: mediaFile.id == currentMedia?.id,
+                                            selectedColorLabel: selectedColorLabel,
+                                            onSelect: selectMediaFile
+                                        )
+                                    }
+                                    
+                                    // Load more files button if there are more
+                                    if hasMoreFiles {
+                                        VStack(spacing: 8) {
+                                            Button(action: loadMoreFiles) {
+                                                HStack(spacing: 6) {
+                                                    Image(systemName: "plus.circle")
+                                                        .font(.caption2)
+                                                    Text("Load More (\(loadedFileCount) loaded)")
+                                                        .font(.caption2)
+                                                    Spacer()
+                                                }
+                                                .padding(.horizontal, 12)
+                                                .padding(.vertical, 4)
+                                                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 4))
+                                            }
+                                            .buttonStyle(.plain)
+                                            .foregroundColor(.secondary)
+                                            .padding(.horizontal, 16)
+                                            
+                                            if isAutoLoading {
+                                                HStack {
+                                                    ProgressView()
+                                                        .scaleEffect(0.7)
+                                                        .tint(.accentColor)
+                                                    Text("Loading more files...")
+                                                        .font(.caption2)
+                                                        .foregroundColor(.secondary)
+                                                    Spacer()
+                                                }
+                                                .padding(.horizontal, 16)
+                                                .padding(.vertical, 8)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            // DIRECTORIES AFTER FILES - Recursive folder structure
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(folderStructure, id: \.id) { folder in
+                                    FolderTreeView(
+                                        folder: folder,
+                                        level: 1,
+                                        currentFolderURL: currentFolderURL,
+                                        expandedFolders: expandedFolders,
+                                        showFavoritesOnly: showFavoritesOnly,
+                                        sortBy: sortBy,
+                                        sortOrder: sortOrder,
+                                        selectedColorLabel: selectedColorLabel,
+                                        onFolderSelect: loadFolderMedia,
+                                        onToggleExpand: toggleFolderExpansion,
+                                        onFileSelect: selectMediaFile
+                                    )
+                                }
+                            }
                         }
                     }
+                    .padding(.vertical, 8)
                 }
-                .padding(.vertical, 8)
             }
             .background(.ultraThinMaterial.opacity(0.5))
         }
-        .background(.ultraThinMaterial)
+        .background(.clear)
         .overlay(
             Rectangle()
                 .frame(width: 1)
-                .foregroundColor(.white.opacity(0.1)),
+                .foregroundColor(.white.opacity(0.15)),
             alignment: .trailing
         )
     }
     
-    // MARK: - Header View
     // MARK: - Media Display View
     private var mediaDisplayView: some View {
         Group {
             if let currentMedia = currentMedia {
                 VStack(spacing: 16) {
-                    // Video size toggle (only for videos) - minimal info section
+                    // Video size toggle section
                     VStack(spacing: 8) {
                         HStack {
                             Spacer()
@@ -662,35 +1000,19 @@ struct ContentView: View {
                                 CustomVideoPlayer(player: player)
                                     .aspectRatio(16/9, contentMode: .fit)
                                     .frame(
-                                        maxWidth: videoSize == .fullscreen ? .infinity : videoSize.maxWidth,
-                                        maxHeight: videoSize == .fullscreen ? .infinity : videoSize.maxHeight
+                                        maxWidth: videoSize.maxWidth,
+                                        maxHeight: videoSize.maxHeight
                                     )
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 24)
-                                            .fill(.ultraThinMaterial)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 24)
-                                                    .stroke(.white.opacity(0.1), lineWidth: 1)
-                                            )
-                                            .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-                                    )
+                                    .background(mediaBackgroundStyle)
                                     .clipShape(RoundedRectangle(cornerRadius: 20))
                             } else {
                                 ProgressView()
                                     .scaleEffect(1.5)
                                     .frame(
-                                        width: videoSize == .fullscreen ? 800 : videoSize.maxWidth * 0.8,
-                                        height: videoSize == .fullscreen ? 450 : videoSize.maxHeight * 0.8
+                                        width: videoSize.maxWidth * 0.8,
+                                        height: videoSize.maxHeight * 0.8
                                     )
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 24)
-                                            .fill(.ultraThinMaterial)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 24)
-                                                    .stroke(.white.opacity(0.1), lineWidth: 1)
-                                            )
-                                            .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-                                    )
+                                    .background(mediaBackgroundStyle)
                             }
                         case .image:
                             AsyncImage(url: currentMedia.url) { image in
@@ -698,35 +1020,19 @@ struct ContentView: View {
                                     .resizable()
                                     .aspectRatio(contentMode: .fit)
                                     .frame(
-                                        maxWidth: videoSize == .fullscreen ? .infinity : videoSize.maxWidth,
-                                        maxHeight: videoSize == .fullscreen ? .infinity : videoSize.maxHeight
+                                        maxWidth: videoSize.maxWidth,
+                                        maxHeight: videoSize.maxHeight
                                     )
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 24)
-                                            .fill(.ultraThinMaterial)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 24)
-                                                    .stroke(.white.opacity(0.1), lineWidth: 1)
-                                            )
-                                            .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-                                    )
+                                    .background(mediaBackgroundStyle)
                                     .clipShape(RoundedRectangle(cornerRadius: 20))
                             } placeholder: {
                                 ProgressView()
                                     .scaleEffect(1.5)
                                     .frame(
-                                        width: videoSize == .fullscreen ? 800 : videoSize.maxWidth * 0.8,
-                                        height: videoSize == .fullscreen ? 450 : videoSize.maxHeight * 0.8
+                                        width: videoSize.maxWidth * 0.8,
+                                        height: videoSize.maxHeight * 0.8
                                     )
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 24)
-                                            .fill(.ultraThinMaterial)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 24)
-                                                    .stroke(.white.opacity(0.1), lineWidth: 1)
-                                            )
-                                            .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
-                                    )
+                                    .background(mediaBackgroundStyle)
                             }
                             .focusable()
                         }
@@ -734,195 +1040,82 @@ struct ContentView: View {
                     .animation(.smooth(duration: 0.4), value: videoSize)
                     
                     // Keyboard shortcuts info
-                    HStack {
-                        Text("← → Navigate • ↑↓ Navigate • L Like/Unlike • D Delete • Space Play/Pause • T Resize")
+                    VStack(spacing: 2) {
+                        HStack {
+                            Group {
+                                if currentMedia.type == .video {
+                                    Text("← → Seek 10s • ↑↓ Navigate • L Like • D Delete • Space Play/Pause • T Toggle Size")
+                                } else {
+                                    Text("← → Navigate • ↑↓ Navigate • L Like • D Delete • T Toggle Size")
+                                }
+                            }
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            
+                            Spacer()
+                        }
                         
                         if showFavoritesOnly {
-                            Text("• ❤️ Showing favorites only")
-                                .foregroundColor(.red)
+                            HStack {
+                                Text("❤️ Showing favorites only")
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                                Spacer()
+                            }
                         }
                     }
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
+            } else {
+                EmptyView()
             }
         }
+    }
+    
+    private var mediaBackgroundStyle: some View {
+        RoundedRectangle(cornerRadius: 24)
+            .fill(.ultraThinMaterial)
+            .overlay(
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(.white.opacity(0.1), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: 10)
     }
     
     // MARK: - Controls View
     private var controlsView: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             Button(action: previousMedia) {
                 Label("Previous", systemImage: "chevron.left")
-                    .font(.title2)
-                    .fontWeight(.medium)
+                    .font(.system(size: 14, weight: .medium))
             }
             .disabled(currentIndex <= 0)
-            .buttonStyle(ModernButtonStyle(style: .secondary))
+            .buttonStyle(MacOSButtonStyle(style: .secondary))
             
             Button(action: { handleDelete() }) {
-                HStack(spacing: 8) {
-                    Image(systemName: "trash.fill")
-                        .font(.title2)
-                        .foregroundStyle(
-                            LinearGradient(
-                                colors: [.red, .pink],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    Text("Delete")
-                        .font(.title2)
-                        .fontWeight(.semibold)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .background(
-                    ZStack {
-                        // Main background with glow effect
-                        RoundedRectangle(cornerRadius: 18)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.black.opacity(0.8),
-                                        Color.red.opacity(0.15),
-                                        Color.black.opacity(0.9)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        
-                        // Subtle inner glow
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(
-                                LinearGradient(
-                                    colors: [
-                                        Color.red.opacity(0.6),
-                                        Color.pink.opacity(0.4),
-                                        Color.red.opacity(0.3)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 1
-                            )
-                    }
-                )
-                .shadow(color: .red.opacity(0.3), radius: 8, x: 0, y: 4)
-                .scaleEffect(1.0)
+                Label("Delete", systemImage: "trash")
+                    .font(.system(size: 14, weight: .medium))
             }
-            .buttonStyle(FuturisticButtonStyle())
+            .buttonStyle(MacOSButtonStyle(style: .destructive))
             
             Button(action: toggleLikeMedia) {
-                HStack(spacing: 8) {
-                    Group {
-                        if let currentMedia = currentMedia, isFileLiked(currentMedia.url) {
-                            Image(systemName: "heart.slash.fill")
-                                .font(.title2)
-                                .foregroundStyle(
-                                    LinearGradient(
-                                        colors: [.gray, .white],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        } else {
-                            Image(systemName: "heart.fill")
-                                .font(.title2)
-                                .foregroundStyle(
-                                    LinearGradient(
-                                        colors: [.cyan, .blue],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        }
-                    }
-                    
-                    Text(currentMedia != nil && isFileLiked(currentMedia!.url) ? "Unlike" : "Like")
-                        .font(.title2)
-                        .fontWeight(.semibold)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .background(
-                    ZStack {
-                        // Main background with glow effect
-                        RoundedRectangle(cornerRadius: 18)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.black.opacity(0.8),
-                                        (currentMedia != nil && isFileLiked(currentMedia!.url) ? Color.gray : Color.cyan).opacity(0.15),
-                                        Color.black.opacity(0.9)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        
-                        // Subtle inner glow
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(
-                                LinearGradient(
-                                    colors: [
-                                        (currentMedia != nil && isFileLiked(currentMedia!.url) ? Color.gray : Color.cyan).opacity(0.6),
-                                        (currentMedia != nil && isFileLiked(currentMedia!.url) ? Color.white : Color.blue).opacity(0.4),
-                                        (currentMedia != nil && isFileLiked(currentMedia!.url) ? Color.gray : Color.cyan).opacity(0.3)
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                ),
-                                lineWidth: 1
-                            )
-                    }
-                )
-                .shadow(color: (currentMedia != nil && isFileLiked(currentMedia!.url) ? Color.gray : Color.cyan).opacity(0.3), radius: 8, x: 0, y: 4)
+                let isLiked = currentMedia != nil && isFileLiked(currentMedia!.url)
+                Label(isLiked ? "Unlike" : "Like", systemImage: isLiked ? "heart.slash" : "heart")
+                    .font(.system(size: 14, weight: .medium))
             }
-            .buttonStyle(FuturisticButtonStyle())
+            .buttonStyle(MacOSButtonStyle(style: (currentMedia != nil && isFileLiked(currentMedia!.url)) ? .secondary : .constructive))
             
             Button(action: nextMedia) {
                 Label("Next", systemImage: "chevron.right")
-                    .font(.title2)
-                    .fontWeight(.medium)
+                    .font(.system(size: 14, weight: .medium))
             }
-            .disabled(currentIndex >= mediaFiles.count - 1)
-            .buttonStyle(ModernButtonStyle(style: .secondary))
+            .disabled(currentIndex >= filteredMediaFiles.count - 1)
+            .buttonStyle(MacOSButtonStyle(style: .secondary))
         }
     }
     
-    // MARK: - Loading View
-    private var loadingView: some View {
-        ZStack {
-            Color.black.opacity(0.5)
-                .ignoresSafeArea()
-            
-            VStack(spacing: 20) {
-                ProgressView(value: loadingProgress, total: 1.0)
-                    .progressViewStyle(.linear)
-                    .frame(width: 200)
-                    .scaleEffect(1.2)
-                
-                VStack(spacing: 8) {
-                    Text(loadingStatus.isEmpty ? "Loading media files..." : loadingStatus)
-                        .font(.title2)
-                        .foregroundColor(.white)
-                    
-                    if loadingProgress > 0 {
-                        Text("\(Int(loadingProgress * 100))% complete")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.7))
-                    }
-                }
-            }
-            .padding(40)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-        }
-    }
     
     // MARK: - Delete Confirmation Alert
     private var deleteConfirmationAlert: some View {
@@ -935,6 +1128,26 @@ struct ContentView: View {
     }
     
     // MARK: - Helper Functions
+    private func sortMediaFiles(_ files: [MediaFile]) -> [MediaFile] {
+        let sortedFiles: [MediaFile]
+        
+        switch sortBy {
+        case .name:
+            sortedFiles = files.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .size:
+            sortedFiles = files.sorted { $0.size < $1.size }
+        case .createdDate:
+            sortedFiles = files.sorted { file1, file2 in
+                // Handle nil creation dates by putting them at the end
+                guard let date1 = file1.creationDate else { return false }
+                guard let date2 = file2.creationDate else { return true }
+                return date1 < date2
+            }
+        }
+        
+        return sortOrder == .ascending ? sortedFiles : sortedFiles.reversed()
+    }
+    
     private func toggleVideoSize() {
         withAnimation(.smooth(duration: 0.4)) {
             videoSize = videoSize.next()
@@ -1044,9 +1257,16 @@ struct ContentView: View {
     }
     
     private func loadMediaFiles(from url: URL) {
+        // Cancel any previous loading task
+        fileLoadingTask?.cancel()
+        
         isLoading = true
         loadingProgress = 0.0
         loadingStatus = "Scanning folder..."
+        loadedFileCount = 0
+        hasMoreFiles = false
+        isAutoLoading = false
+        
         // Reset root folder if this is a completely new folder hierarchy or first selection
         if rootFolderURL == nil || !url.path.hasPrefix(rootFolderURL!.path) {
             rootFolderURL = url
@@ -1058,36 +1278,139 @@ struct ContentView: View {
         currentPlayer?.pause()
         currentPlayer = nil
         
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = self.buildFolderStructureOptimized(rootURL: url, targetURL: url)
-            
-            DispatchQueue.main.async {
-                self.mediaFiles = result.mediaFiles.sorted { $0.name < $1.name }
-                self.folderStructure = result.folders.sorted { $0.name < $1.name }
-                self.currentIndex = 0
-                self.loadingProgress = 1.0
-                self.loadingStatus = "Complete!"
+        // Use Task for proper cancellation support
+        fileLoadingTask = Task {
+            do {
+                let result = buildFolderStructureOptimized(rootURL: url, targetURL: url)
                 
-                // Check if no media files were found
-                if self.mediaFiles.isEmpty && self.folderStructure.isEmpty {
-                    self.noMediaMessage = "No media files found in '\(url.lastPathComponent)'.\n\nThis folder contains no videos or images. Try selecting a different folder with media content."
-                    self.showNoMediaAlert = true
-                } else if self.mediaFiles.isEmpty {
-                    self.noMediaMessage = "No media files found in '\(url.lastPathComponent)', but \(self.folderStructure.count) subfolder(s) contain media.\n\nNavigate through the subfolders in the sidebar to view media files."
-                    self.showNoMediaAlert = true
+                // Update hasMoreFiles from the result
+                self.hasMoreFiles = result.hasMore
+                
+                // Check if task was cancelled
+                try Task.checkCancellation()
+                
+                await MainActor.run {
+                    self.mediaFiles = result.mediaFiles
+                    self.folderStructure = result.folders.sorted { $0.name < $1.name }
+                    self.currentIndex = 0
+                    self.hasMoreFiles = result.hasMore
+                    
+                    // Check if no media files were found
+                    if self.mediaFiles.isEmpty && self.folderStructure.isEmpty {
+                        self.noMediaMessage = "No media files found in '\(url.lastPathComponent)'.\n\nThis folder contains no videos or images. Try selecting a different folder with media content."
+                        self.showNoMediaAlert = true
+                    } else if self.mediaFiles.isEmpty {
+                        self.noMediaMessage = "No media files found in '\(url.lastPathComponent)', but \(self.folderStructure.count) subfolder(s) contain media.\n\nNavigate through the subfolders in the sidebar to view media files."
+                        self.showNoMediaAlert = true
+                    }
+                    
+                    // Automatically load more files if we're navigating and there are more to load
+                    if self.hasMoreFiles && !self.mediaFiles.isEmpty {
+                        Task {
+                            try await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                            await MainActor.run {
+                                self.loadMoreFiles()
+                            }
+                        }
+                    }
+                    
+                    // Brief delay to show completion
+                    Task {
+                        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+                        await MainActor.run {
+                            self.isLoading = false
+                            self.loadingProgress = 0.0
+                            self.loadingStatus = ""
+                        }
+                    }
                 }
-                
-                // Brief delay to show completion
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            } catch is CancellationError {
+                // Task was cancelled - clean up
+                await MainActor.run {
                     self.isLoading = false
                     self.loadingProgress = 0.0
                     self.loadingStatus = ""
+                }
+            } catch {
+                await MainActor.run {
+                    self.isLoading = false
+                    self.errorMessage = "Failed to load files: \(error.localizedDescription)"
+                    self.showErrorAlert = true
                 }
             }
         }
     }
     
-    private func buildFolderStructure(rootURL: URL, targetURL: URL) -> (mediaFiles: [MediaFile], folders: [FolderItem]) {
+    private func loadMoreFiles() {
+        guard hasMoreFiles, let currentFolder = currentFolderURL else { return }
+        
+        Task {
+            await MainActor.run {
+                self.isLoading = true
+                self.loadingStatus = "Loading more files..."
+            }
+            
+            // Continue loading from where we left off
+            let additionalResult = buildFolderStructureOptimized(
+                rootURL: currentFolder, 
+                targetURL: currentFolder,
+                skipCount: loadedFileCount,
+                loadMore: true
+            )
+            
+            await MainActor.run {
+                // Append new files to existing ones
+                let existingFileIds = Set(self.mediaFiles.map { $0.id })
+                let newFiles = additionalResult.mediaFiles.filter { !existingFileIds.contains($0.id) }
+                self.mediaFiles.append(contentsOf: newFiles)
+                
+                // Update loading stats
+                self.loadedFileCount += newFiles.count
+                self.hasMoreFiles = additionalResult.hasMore
+                
+                self.isLoading = false
+                self.loadingStatus = ""
+            }
+        }
+    }
+    
+    private func autoLoadMoreFiles() {
+        guard hasMoreFiles, let currentFolder = currentFolderURL, !isAutoLoading else { return }
+        
+        Task {
+            await MainActor.run {
+                self.isAutoLoading = true
+            }
+            
+            // Small delay to prevent too aggressive loading
+            try? await Task.sleep(nanoseconds: 300_000_000) // 0.3 seconds
+            
+            // Continue loading from where we left off
+            let additionalResult = buildFolderStructureOptimized(
+                rootURL: currentFolder, 
+                targetURL: currentFolder,
+                skipCount: loadedFileCount,
+                loadMore: true
+            )
+            
+            await MainActor.run {
+                // Append new files to existing ones
+                let existingFileIds = Set(self.mediaFiles.map { $0.id })
+                let newFiles = additionalResult.mediaFiles.filter { !existingFileIds.contains($0.id) }
+                self.mediaFiles.append(contentsOf: newFiles)
+                
+                // Update loading stats
+                self.loadedFileCount += newFiles.count
+                self.hasMoreFiles = additionalResult.hasMore
+                
+                self.isAutoLoading = false
+                
+                print("Auto-loaded \(newFiles.count) more files. Total: \(self.mediaFiles.count), Has more: \(self.hasMoreFiles)")
+            }
+        }
+    }
+    
+    private func buildFolderStructure(rootURL: URL, targetURL: URL) -> (mediaFiles: [MediaFile], folders: [FolderItem], hasMore: Bool) {
         var allMediaFiles: [MediaFile] = []
         var directMediaFiles: [MediaFile] = []
         var folders: [FolderItem] = []
@@ -1097,7 +1420,7 @@ struct ContentView: View {
             includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey],
             options: [.skipsHiddenFiles]
         ) else {
-            return ([], [])
+            return ([], [], false)
         }
         
         var folderContents: [URL: [MediaFile]] = [:]
@@ -1151,81 +1474,119 @@ struct ContentView: View {
             .filter { $0.deletingLastPathComponent() == targetURL }
             .map { buildFolderItem(for: $0) }
         
-        return (directMediaFiles, folders)
+        return (directMediaFiles, folders, false)
     }
     
-    private func buildFolderStructureOptimized(rootURL: URL, targetURL: URL) -> (mediaFiles: [MediaFile], folders: [FolderItem]) {
+    private func buildFolderStructureOptimized(rootURL: URL, targetURL: URL, skipCount: Int = 0, loadMore: Bool = false) -> (mediaFiles: [MediaFile], folders: [FolderItem], hasMore: Bool) {
         var directMediaFiles: [MediaFile] = []
-        var folders: [FolderItem] = []
         var processedCount = 0
         
         DispatchQueue.main.async {
-            self.loadingStatus = "Counting files..."
+            self.loadingStatus = "Loading files..."
         }
         
-        // First pass: Quick count for progress
-        guard let countEnumerator = FileManager.default.enumerator(
-            at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
-        ) else {
-            return ([], [])
-        }
-        
-        let totalCount = countEnumerator.allObjects.count
-        
-        DispatchQueue.main.async {
-            self.loadingStatus = "Processing \(totalCount) items..."
-        }
-        
-        // Second pass: Process efficiently with progress updates
+        // Single pass with limits - no double enumeration
         guard let enumerator = FileManager.default.enumerator(
             at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .fileSizeKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .fileSizeKey, .creationDateKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else {
-            return ([], [])
+            return ([], [], false)
         }
         
         var folderContents: [URL: [MediaFile]] = [:]
         var allFolderURLs: Set<URL> = []
-        let batchSize = 50 // Update progress every 50 items
+        var estimatedTotal = 0
+        
+        // Process files in batches with limits
+        var skippedCount = 0
+        var actuallyLoaded = 0
+        var foundMoreFiles = false
         
         for case let fileURL as URL in enumerator {
             processedCount += 1
+            estimatedTotal += 1
             
-            // Update progress in batches
-            if processedCount % batchSize == 0 || processedCount == totalCount {
-                let progress = Double(processedCount) / Double(totalCount) * 0.8 // Reserve 20% for final processing
+            // Skip files if we're loading more and haven't reached our skip point
+            if loadMore && skippedCount < skipCount {
+                skippedCount += 1
+                continue
+            }
+            
+            // Update progress periodically (but don't block)
+            if processedCount % batchSize == 0 {
+                let progress = min(0.8, Double(processedCount) / Double(maxInitialFiles + skipCount))
                 DispatchQueue.main.async {
                     self.loadingProgress = progress
-                    self.loadingStatus = "Processed \(processedCount) of \(totalCount) items..."
+                    self.loadingStatus = "Loading... \(actuallyLoaded) new items"
                 }
             }
             
-            let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey])
+            // Early exit if we've loaded enough files for initial display
+            let loadLimit = loadMore ? maxInitialFiles : maxInitialFiles
+            if actuallyLoaded >= loadLimit {
+                foundMoreFiles = true
+                break
+            }
             
-            if resourceValues?.isDirectory == true {
-                allFolderURLs.insert(fileURL)
-            } else if let mediaFile = MediaFile(url: fileURL) {
+            guard let resourceValues = try? fileURL.resourceValues(forKeys: [.isDirectoryKey]) else {
+                continue
+            }
+            
+            if resourceValues.isDirectory == true {
+                // Only track folders if not loading more files (to avoid duplicates)
+                if !loadMore {
+                    allFolderURLs.insert(fileURL)
+                }
+            } else if MediaFile.isMediaFile(url: fileURL) {
+                // Only create MediaFile objects for files we actually need
                 let parentURL = fileURL.deletingLastPathComponent()
-                if folderContents[parentURL] == nil {
-                    folderContents[parentURL] = []
-                }
-                folderContents[parentURL]?.append(mediaFile)
                 
-                // If file is in target directory, add to direct files
-                if parentURL == targetURL {
-                    directMediaFiles.append(mediaFile)
+                // Create the media file and increment our counter
+                if let mediaFile = MediaFile(url: fileURL) {
+                    actuallyLoaded += 1
+                    
+                    if folderContents[parentURL] == nil {
+                        folderContents[parentURL] = []
+                    }
+                    folderContents[parentURL]?.append(mediaFile)
+                    
+                    // If file is in target directory, add to direct files
+                    if parentURL == targetURL {
+                        directMediaFiles.append(mediaFile)
+                    }
                 }
             }
+        }
+        
+        // Update loaded file count
+        if loadMore {
+            loadedFileCount += actuallyLoaded
+        } else {
+            loadedFileCount = actuallyLoaded
         }
         
         DispatchQueue.main.async {
-            self.loadingProgress = 0.8
-            self.loadingStatus = "Building folder structure..."
+            self.loadingProgress = 0.9
+            self.loadingStatus = "Building structure..."
         }
         
+        // Optimized folder structure building (only for initial load)
+        let folders = loadMore ? [] : buildFolderHierarchy(allFolderURLs: allFolderURLs, folderContents: folderContents, targetURL: targetURL)
+        
+        DispatchQueue.main.async {
+            self.loadingProgress = 1.0
+            if loadMore {
+                self.loadingStatus = foundMoreFiles ? "Loaded \(actuallyLoaded) more files" : "All files loaded"
+            } else {
+                self.loadingStatus = foundMoreFiles ? "Loaded \(actuallyLoaded) files (more available)" : "Complete!"
+            }
+        }
+        
+        return (directMediaFiles, folders, foundMoreFiles)
+    }
+    
+    private func buildFolderHierarchy(allFolderURLs: Set<URL>, folderContents: [URL: [MediaFile]], targetURL: URL) -> [FolderItem] {
         // Pre-build parent-child relationships for O(1) lookups
         var childrenLookup: [URL: [URL]] = [:]
         for folderURL in allFolderURLs {
@@ -1236,13 +1597,14 @@ struct ContentView: View {
             childrenLookup[parentURL]?.append(folderURL)
         }
         
-        DispatchQueue.main.async {
-            self.loadingProgress = 0.85
-            self.loadingStatus = "Organizing folder hierarchy..."
-        }
+        // Recursive folder building with memoization
+        var folderCache: [URL: FolderItem] = [:]
         
-        // Build hierarchical folder structure (optimized with lookup table)
         func buildFolderItem(for folderURL: URL) -> FolderItem {
+            if let cached = folderCache[folderURL] {
+                return cached
+            }
+            
             let directFiles = folderContents[folderURL] ?? []
             let childURLs = childrenLookup[folderURL] ?? []
             let childFolders = childURLs
@@ -1251,7 +1613,7 @@ struct ContentView: View {
             
             let totalCount = directFiles.count + childFolders.reduce(0) { $0 + $1.totalMediaCount }
             
-            return FolderItem(
+            let folderItem = FolderItem(
                 url: folderURL,
                 name: folderURL.lastPathComponent,
                 isFolder: true,
@@ -1260,18 +1622,14 @@ struct ContentView: View {
                 mediaCount: directFiles.count,
                 totalMediaCount: totalCount
             )
+            
+            folderCache[folderURL] = folderItem
+            return folderItem
         }
         
-        // Get direct child folders of target using optimized lookup
+        // Get direct child folders of target
         let targetChildURLs = childrenLookup[targetURL] ?? []
-        folders = targetChildURLs.map { buildFolderItem(for: $0) }
-        
-        DispatchQueue.main.async {
-            self.loadingProgress = 1.0
-            self.loadingStatus = "Complete!"
-        }
-        
-        return (directMediaFiles, folders)
+        return targetChildURLs.map { buildFolderItem(for: $0) }
     }
     
     private func loadFolderMedia(_ folder: FolderItem) {
@@ -1374,7 +1732,7 @@ struct ContentView: View {
     private func addGreenTag(to url: URL) {
         do {
             var resourceValues = URLResourceValues()
-            resourceValues.labelNumber = 2 // Green tag in Finder (0=none, 1=gray, 2=green, 3=purple, 4=blue, 5=yellow, 6=red, 7=orange)
+            resourceValues.labelNumber = selectedColorLabel
             
             // Check if file exists and is accessible
             guard FileManager.default.fileExists(atPath: url.path) else {
@@ -1387,8 +1745,8 @@ struct ContentView: View {
             
             // Verify the tag was applied
             let verifyValues = try mutableURL.resourceValues(forKeys: [.labelNumberKey])
-            if verifyValues.labelNumber == 2 {
-                print("✅ Successfully added green tag to: \(url.lastPathComponent)")
+            if verifyValues.labelNumber == selectedColorLabel {
+                print("✅ Successfully added color tag to: \(url.lastPathComponent)")
             } else {
                 print("⚠️ Tag may not have been applied correctly to: \(url.lastPathComponent)")
             }
@@ -1407,7 +1765,7 @@ struct ContentView: View {
     private func isFileLiked(_ url: URL) -> Bool {
         do {
             let resourceValues = try url.resourceValues(forKeys: [.labelNumberKey])
-            return resourceValues.labelNumber == 2 // Green tag = liked
+            return resourceValues.labelNumber == selectedColorLabel
         } catch {
             return false
         }
@@ -1459,8 +1817,8 @@ struct ContentView: View {
     }
     
     private func selectMediaFile(_ mediaFile: MediaFile) {
-        // If the file is in current folder, just navigate to it
-        if let index = mediaFiles.firstIndex(where: { $0.id == mediaFile.id }) {
+        // If the file is in current folder, find its index in the filtered/sorted array
+        if let index = filteredMediaFiles.firstIndex(where: { $0.id == mediaFile.id }) {
             currentIndex = index
             return
         }
@@ -1471,7 +1829,7 @@ struct ContentView: View {
         
         // Wait for loading to complete, then select the file
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            if let index = self.mediaFiles.firstIndex(where: { $0.url == mediaFile.url }) {
+            if let index = self.filteredMediaFiles.firstIndex(where: { $0.url == mediaFile.url }) {
                 self.currentIndex = index
             }
         }
@@ -1502,11 +1860,25 @@ struct ContentView: View {
         
         switch keyPress.key {
         case .leftArrow:
-            previousMedia()
-            return .handled
+            // If we have a video player, seek backward by 10 seconds
+            if let player = currentPlayer, currentMedia?.type == .video {
+                seekVideo(player: player, by: -10)
+                return .handled
+            } else {
+                // Otherwise, navigate to previous media
+                previousMedia()
+                return .handled
+            }
         case .rightArrow:
-            nextMedia()
-            return .handled
+            // If we have a video player, seek forward by 10 seconds
+            if let player = currentPlayer, currentMedia?.type == .video {
+                seekVideo(player: player, by: 10)
+                return .handled
+            } else {
+                // Otherwise, navigate to next media
+                nextMedia()
+                return .handled
+            }
         case .upArrow:
             previousMedia()
             return .handled
@@ -1540,63 +1912,25 @@ struct ContentView: View {
             return .ignored
         }
     }
-}
-
-// MARK: - Futuristic Button Style
-struct FuturisticButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
-            .opacity(configuration.isPressed ? 0.8 : 1.0)
-            .animation(.spring(response: 0.2, dampingFraction: 0.6), value: configuration.isPressed)
-    }
-}
-
-// MARK: - Modern Button Style
-struct ModernButtonStyle: ButtonStyle {
-    enum Style {
-        case primary, secondary, constructive, destructive
+    
+    private func seekVideo(player: AVPlayer, by seconds: Double) {
+        let currentTime = player.currentTime()
+        let newTime = CMTimeAdd(currentTime, CMTimeMakeWithSeconds(seconds, preferredTimescale: 1))
         
-        var backgroundColor: Color {
-            switch self {
-            case .primary: return .accentColor
-            case .secondary: return .clear
-            case .constructive: return .green
-            case .destructive: return .red
-            }
+        // Ensure we don't seek beyond the video duration or before the start
+        if let duration = player.currentItem?.duration, duration.isValid {
+            let clampedTime = CMTimeClampToRange(newTime, range: CMTimeRange(start: .zero, duration: duration))
+            player.seek(to: clampedTime)
+        } else {
+            // If duration is not available, just seek to the new time
+            let clampedTime = CMTimeMaximum(newTime, .zero)
+            player.seek(to: clampedTime)
         }
         
-        var foregroundColor: Color {
-            switch self {
-            case .primary, .constructive, .destructive: return .white
-            case .secondary: return .white
-            }
-        }
-    }
-    
-    let style: Style
-    
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(style.backgroundColor)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(.ultraThinMaterial.opacity(style == .secondary ? 1 : 0))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(.white.opacity(0.2), lineWidth: 1)
-                    )
-            )
-            .foregroundColor(style.foregroundColor)
-            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
-            .animation(.spring(response: 0.3), value: configuration.isPressed)
+        print("Seeked video by \(seconds) seconds")
     }
 }
+
 
 struct FolderRowView: View {
     let item: FolderItem
@@ -1608,59 +1942,69 @@ struct FolderRowView: View {
     let onFileSelect: (MediaFile) -> Void
     
     var body: some View {
-        HStack(spacing: 4) {
-            // Indentation for nested folders
-            if level > 0 {
-                Rectangle()
-                    .fill(Color.clear)
-                    .frame(width: CGFloat(level * 16))
-            }
+        GeometryReader { geometry in
+            let availableWidth = geometry.size.width
+            let isNarrow = availableWidth < 300
+            let indentWidth = isNarrow ? max(0, CGFloat(level * 8)) : CGFloat(level * 16)
             
-            // Expand/collapse button for folders with subfolders
-            if item.isFolder && (!item.subfolders.isEmpty || !item.mediaFiles.isEmpty) {
-                Button(action: { onToggleExpand(item) }) {
-                    Image(systemName: item.isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2)
-                        .foregroundColor(.white.opacity(0.6))
-                        .frame(width: 12)
+            HStack(spacing: isNarrow ? 2 : 4) {
+                // Indentation for nested folders
+                if level > 0 {
+                    Rectangle()
+                        .fill(Color.clear)
+                        .frame(width: indentWidth)
+                }
+                
+                // Expand/collapse button for folders with subfolders
+                if item.isFolder && (!item.subfolders.isEmpty || !item.mediaFiles.isEmpty) {
+                    Button(action: { onToggleExpand(item) }) {
+                        Image(systemName: item.isExpanded ? "chevron.down" : "chevron.right")
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.6))
+                            .frame(width: isNarrow ? 8 : 12)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Rectangle()
+                        .fill(Color.clear)
+                        .frame(width: isNarrow ? 8 : 12)
+                }
+                
+                // Main folder button
+                Button(action: { onSelect(item) }) {
+                    HStack(spacing: isNarrow ? 3 : 6) {
+                        // Folder icon (hide when very narrow)
+                        if !isNarrow || availableWidth > 260 {
+                            Image(systemName: item.systemImage)
+                                .font(.caption)
+                                .foregroundColor(isCurrentlyViewing ? .accentColor : .white.opacity(0.8))
+                                .frame(width: isNarrow ? 12 : 16)
+                        }
+                        
+                        // Folder name and count
+                        Text(item.displayName)
+                            .font(isNarrow ? .caption2 : .caption)
+                            .foregroundColor(isCurrentlyViewing ? .white : .white.opacity(0.9))
+                            .fontWeight(isCurrentlyViewing ? .medium : .regular)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, isNarrow ? 4 : 8)
+                    .padding(.vertical, isNarrow ? 2 : 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isCurrentlyViewing ? .white.opacity(0.15) : .clear)
+                    )
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            } else {
-                Rectangle()
-                    .fill(Color.clear)
-                    .frame(width: 12)
             }
-            
-            // Main folder button
-            Button(action: { onSelect(item) }) {
-                HStack(spacing: 6) {
-                    // Folder icon
-                    Image(systemName: item.systemImage)
-                        .font(.caption)
-                        .foregroundColor(isCurrentlyViewing ? .accentColor : .white.opacity(0.8))
-                        .frame(width: 16)
-                    
-                    // Folder name and count
-                    Text(item.displayName)
-                        .font(.caption)
-                        .foregroundColor(isCurrentlyViewing ? .white : .white.opacity(0.9))
-                        .fontWeight(isCurrentlyViewing ? .medium : .regular)
-                        .lineLimit(1)
-                    
-                    Spacer()
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(isCurrentlyViewing ? .white.opacity(0.15) : .clear)
-                )
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            .padding(.horizontal, isNarrow ? 4 : 8)
+            .padding(.vertical, 2)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
+        .frame(height: 24)
     }
 }
 
@@ -1670,6 +2014,9 @@ struct FolderTreeView: View {
     let currentFolderURL: URL?
     let expandedFolders: Set<URL>
     let showFavoritesOnly: Bool
+    let sortBy: SortOption
+    let sortOrder: SortOrder
+    let selectedColorLabel: Int
     let onFolderSelect: (FolderItem) -> Void
     let onToggleExpand: (FolderItem) -> Void
     let onFileSelect: (MediaFile) -> Void
@@ -1681,10 +2028,30 @@ struct FolderTreeView: View {
     private func isFileLiked(_ url: URL) -> Bool {
         do {
             let resourceValues = try url.resourceValues(forKeys: [.labelNumberKey])
-            return resourceValues.labelNumber == 2 // Green tag = liked
+            return resourceValues.labelNumber == selectedColorLabel
         } catch {
             return false
         }
+    }
+    
+    private func sortMediaFiles(_ files: [MediaFile]) -> [MediaFile] {
+        let sortedFiles: [MediaFile]
+        
+        switch sortBy {
+        case .name:
+            sortedFiles = files.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        case .size:
+            sortedFiles = files.sorted { $0.size < $1.size }
+        case .createdDate:
+            sortedFiles = files.sorted { file1, file2 in
+                // Handle nil creation dates by putting them at the end
+                guard let date1 = file1.creationDate else { return false }
+                guard let date2 = file2.creationDate else { return true }
+                return date1 < date2
+            }
+        }
+        
+        return sortOrder == .ascending ? sortedFiles : sortedFiles.reversed()
     }
     
     private var folderWithExpansion: FolderItem {
@@ -1713,20 +2080,23 @@ struct FolderTreeView: View {
                 onFileSelect: onFileSelect
             )
             
-            // Expanded content
+            // Expanded content - lazy loaded for performance
             if isExpanded {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Media files in this folder (filtered by favorites if needed)
-                    ForEach(showFavoritesOnly ? folder.mediaFiles.filter { isFileLiked($0.url) } : folder.mediaFiles, id: \.id) { mediaFile in
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    // PRIORITIZE FILES FIRST - Media files in this folder (filtered by favorites if needed)
+                    let filteredFiles = showFavoritesOnly ? folder.mediaFiles.filter { isFileLiked($0.url) } : folder.mediaFiles
+                    let sortedFiles = sortMediaFiles(filteredFiles)
+                    ForEach(sortedFiles, id: \.id) { mediaFile in
                         MediaFileRowView(
                             mediaFile: mediaFile,
                             level: level + 1,
                             isSelected: false, // TODO: Check if this file is currently selected
+                            selectedColorLabel: selectedColorLabel,
                             onSelect: onFileSelect
                         )
                     }
                     
-                    // Subfolders
+                    // DIRECTORIES AFTER FILES - Subfolders - lazy loaded recursively
                     ForEach(folder.subfolders, id: \.id) { subfolder in
                         FolderTreeView(
                             folder: subfolder,
@@ -1734,6 +2104,9 @@ struct FolderTreeView: View {
                             currentFolderURL: currentFolderURL,
                             expandedFolders: expandedFolders,
                             showFavoritesOnly: showFavoritesOnly,
+                            sortBy: sortBy,
+                            sortOrder: sortOrder,
+                            selectedColorLabel: selectedColorLabel,
                             onFolderSelect: onFolderSelect,
                             onToggleExpand: onToggleExpand,
                             onFileSelect: onFileSelect
@@ -1751,63 +2124,209 @@ struct MediaFileRowView: View {
     let mediaFile: MediaFile
     let level: Int
     let isSelected: Bool
+    let selectedColorLabel: Int
     let onSelect: (MediaFile) -> Void
     
     // Helper function to check if file is liked (has green Finder tag)
     private func isFileLiked() -> Bool {
         do {
             let resourceValues = try mediaFile.url.resourceValues(forKeys: [.labelNumberKey])
-            return resourceValues.labelNumber == 2 // Green tag = liked
+            return resourceValues.labelNumber == selectedColorLabel
         } catch {
             return false
         }
     }
     
     var body: some View {
-        Button(action: { onSelect(mediaFile) }) {
-            HStack(spacing: 6) {
-                // Indentation
-                Rectangle()
-                    .fill(Color.clear)
-                    .frame(width: CGFloat(level * 16 + 16)) // Extra space for file indentation
-                
-                // File icon
-                Image(systemName: mediaFile.type.systemImage)
-                    .font(.caption2)
-                    .foregroundColor(isSelected ? .accentColor : .white.opacity(0.6))
-                    .frame(width: 14)
-                
-                // File name
-                Text(mediaFile.name)
-                    .font(.caption2)
-                    .foregroundColor(isSelected ? .white : .white.opacity(0.8))
-                    .fontWeight(isSelected ? .medium : .regular)
-                    .lineLimit(1)
-                
-                // Heart symbol for liked files
-                if isFileLiked() {
-                    Image(systemName: "heart.fill")
+        GeometryReader { geometry in
+            let availableWidth = geometry.size.width
+            let isNarrow = availableWidth < 300
+            let indentWidth = isNarrow ? max(0, CGFloat(level * 8 + 8)) : CGFloat(level * 16 + 16)
+            
+            Button(action: { onSelect(mediaFile) }) {
+                HStack(spacing: isNarrow ? 3 : 6) {
+                    // Indentation
+                    Rectangle()
+                        .fill(Color.clear)
+                        .frame(width: indentWidth)
+                    
+                    // File icon (hide when very narrow)
+                    if !isNarrow || availableWidth > 250 {
+                        Image(systemName: mediaFile.type.systemImage)
+                            .font(.caption2)
+                            .foregroundColor(isSelected ? .accentColor : .white.opacity(0.6))
+                            .frame(width: isNarrow ? 10 : 14)
+                    }
+                    
+                    // File name
+                    Text(mediaFile.name)
                         .font(.caption2)
-                        .foregroundColor(.red)
-                        .frame(width: 12)
+                        .foregroundColor(isSelected ? .white : .white.opacity(0.8))
+                        .fontWeight(isSelected ? .medium : .regular)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    
+                    // Heart symbol for liked files
+                    if isFileLiked() {
+                        Image(systemName: "heart.fill")
+                            .font(.caption2)
+                            .foregroundColor(.red)
+                            .frame(width: isNarrow ? 8 : 12)
+                    }
+                    
+                    Spacer(minLength: 0)
+                    
+                    // File size (hide when narrow)
+                    if !isNarrow {
+                        Text(mediaFile.formattedSize)
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.5))
+                    }
                 }
+                .padding(.horizontal, isNarrow ? 4 : 8)
+                .padding(.vertical, isNarrow ? 2 : 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(isSelected ? .white.opacity(0.1) : .clear)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(height: 20)
+    }
+}
+
+
+// MARK: - Settings View
+struct SettingsView: View {
+    @Binding var selectedColorLabel: Int
+    @Environment(\.dismiss) private var dismiss
+    
+    private let colorLabels: [(number: Int, name: String, color: Color, systemImage: String)] = [
+        (0, "None", .gray, "circle"),
+        (1, "Gray", .gray, "circle.fill"),
+        (2, "Green", .green, "circle.fill"),
+        (3, "Purple", .purple, "circle.fill"),
+        (4, "Blue", .blue, "circle.fill"),
+        (5, "Yellow", .yellow, "circle.fill"),
+        (6, "Red", .red, "circle.fill"),
+        (7, "Orange", .orange, "circle.fill")
+    ]
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Custom header for macOS
+            HStack {
+                Text("Settings")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                    .foregroundColor(.primary)
                 
                 Spacer()
                 
-                // File size
-                Text(mediaFile.formattedSize)
-                    .font(.caption2)
-                    .foregroundColor(.white.opacity(0.5))
+                Button("Done") {
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(isSelected ? .white.opacity(0.1) : .clear)
-            )
-            .contentShape(Rectangle())
+            .padding(20)
+            .background(.ultraThinMaterial)
+            
+            // Main content
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Like Color Label")
+                        .font(.headline)
+                        .foregroundColor(.primary)
+                    
+                    Text("Choose which Finder color label to apply when you like a media file.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 16) {
+                        ForEach(colorLabels, id: \.number) { label in
+                            Button(action: {
+                                selectedColorLabel = label.number
+                            }) {
+                                VStack(spacing: 8) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(label.color)
+                                            .frame(width: 32, height: 32)
+                                        
+                                        if selectedColorLabel == label.number {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 16, weight: .bold))
+                                                .foregroundColor(.white)
+                                        }
+                                    }
+                                    
+                                    Text(label.name)
+                                        .font(.caption)
+                                        .foregroundColor(.primary)
+                                }
+                                .padding(12)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(selectedColorLabel == label.number ? Color.accentColor.opacity(0.1) : Color.clear)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .stroke(selectedColorLabel == label.number ? Color.accentColor : Color.gray.opacity(0.3), lineWidth: selectedColorLabel == label.number ? 2 : 1)
+                                        )
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                }
+                
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("How it works")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.primary)
+                    
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "heart")
+                                .foregroundColor(.red)
+                                .font(.caption)
+                                .frame(width: 16)
+                            Text("Press 'L' or click Like to apply the selected color label")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        
+                        HStack(spacing: 12) {
+                            Image(systemName: "heart.slash")
+                                .foregroundColor(.secondary)
+                                .font(.caption)
+                                .frame(width: 16)
+                            Text("Press 'L' again or click Unlike to remove the color label")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        
+                        HStack(spacing: 12) {
+                            Image(systemName: "sidebar.left")
+                                .foregroundColor(.accentColor)
+                                .font(.caption)
+                                .frame(width: 16)
+                            Text("Liked files show a heart icon in the sidebar and can be filtered")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(.leading, 8)
+                }
+                
+                Spacer()
+            }
+            .padding(24)
         }
-        .buttonStyle(.plain)
+        .frame(minWidth: 400, minHeight: 500)
     }
 }
 

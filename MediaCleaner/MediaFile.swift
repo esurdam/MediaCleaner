@@ -63,6 +63,12 @@ struct MediaFile: Identifiable, Hashable {
         "jpg", "jpeg", "png", "gif", "bmp", "tiff", "heic", "webp", "svg"
     ]
     
+    // Fast check without creating MediaFile object
+    static func isMediaFile(url: URL) -> Bool {
+        let fileExtension = url.pathExtension.lowercased()
+        return videoExtensions.contains(fileExtension) || imageExtensions.contains(fileExtension)
+    }
+    
     var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
